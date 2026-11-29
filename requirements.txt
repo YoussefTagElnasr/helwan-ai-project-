@@ -1,0 +1,4 @@
+# Python 3.10+ is required (uses int.bit_count and modern typing syntax).
+# Tkinter ships with Python on Windows/macOS; on Debian/Ubuntu install `python3-tk`.
+matplotlib>=3.5
+pytest>=7.0
