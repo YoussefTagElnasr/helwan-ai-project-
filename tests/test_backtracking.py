@@ -1,15 +1,13 @@
 """Backtracking correctness, statistics, pruning, events and control."""
-import random
 import threading
 import time
 
 import pytest
 
 from algorithms.backtracking import BacktrackingSolver
-from core.puzzle_generator import generate_puzzle
 from core.validator import is_valid_solution
 from models.puzzle import Puzzle
-from tests.helpers import SOLUTION_3, hand_puzzle_3, samples, unsolvable_3
+from tests.helpers import SOLUTION_3, generated, hand_puzzle_3, samples, unsolvable_3
 
 
 @pytest.mark.parametrize("puzzle", samples(), ids=lambda p: p.name)
@@ -41,7 +39,7 @@ def test_reports_no_solution_for_unsolvable_puzzle():
 @pytest.mark.parametrize("size", [3, 4, 5, 6])
 def test_random_puzzles_solved_correctly(size):
     for seed in range(5):
-        puzzle = generate_puzzle(size, random.Random(seed))
+        puzzle = generated(size, seed)
         result = BacktrackingSolver(puzzle).solve()
         assert result.solved and is_valid_solution(puzzle, result.grid)
 

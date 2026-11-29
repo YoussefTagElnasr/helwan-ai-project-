@@ -7,6 +7,19 @@ Grid = List[List[int]]
 Cell = tuple  # (row, column), zero-based
 
 
+def new_puzzle(size: int, seed: Optional[int] = None):
+    """A random puzzle from the original generator (puzzle_generator.py from main).
+    Pass ``seed`` to get the same puzzle every time (used by the tests)."""
+    import random
+
+    import puzzle_generator
+    from models.puzzle import Puzzle
+    if seed is not None:
+        random.seed(seed)
+    cages, solution = puzzle_generator.generate(size)
+    return Puzzle.from_tuples(size, cages, f"Random {size}x{size}", solution)
+
+
 def empty_grid(size: int) -> Grid:
     """Return a size x size grid filled with 0 (0 means 'empty')."""
     return [[0] * size for _ in range(size)]

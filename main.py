@@ -12,19 +12,12 @@ import sys
 
 def run_cli(args: argparse.Namespace) -> int:
     from algorithms import ALGORITHM_KEYS, make_solver
-    from core.puzzle_loader import load_puzzle, load_samples
+    from core.puzzle_loader import load_puzzle
     from core.validator import validate_puzzle
-    from utils.helpers import grid_to_text
+    from utils.helpers import grid_to_text, new_puzzle
     from utils.metrics import comparison_table
 
-    if args.puzzle_file:
-        puzzle = load_puzzle(args.puzzle_file)
-    else:
-        samples = load_samples()
-        if not 0 <= args.sample < len(samples):
-            print(f"--sample must be 0..{len(samples) - 1}")
-            return 2
-        puzzle = samples[args.sample]
+    puzzle = load_puzzle(args.puzzle_file) if args.puzzle_file else new_puzzle(args.size)
     report = validate_puzzle(puzzle)
     print(f"Puzzle: {puzzle.name} ({puzzle.size}x{puzzle.size})  ->  {report.summary()}")
     if not report.ok:
@@ -44,8 +37,8 @@ def run_cli(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="KenKen solver (Backtracking, GA, MA)")
     parser.add_argument("--cli", action="store_true", help="run without the GUI")
-    parser.add_argument("--sample", type=int, default=1, help="index of a bundled sample puzzle (0=3x3 .. 3=6x6)")
-    parser.add_argument("--puzzle-file", help="solve a puzzle stored as JSON instead of a sample")
+    parser.add_argument("--size", type=int, default=4, choices=range(3, 10), help="size of the random puzzle (3-9)")
+    parser.add_argument("--puzzle-file", help="solve a puzzle stored as JSON instead of a random one")
     parser.add_argument("--algorithm", choices=["bt", "ga", "ma", "all"], default="all")
     parser.add_argument("--time-limit", type=float, default=30.0, help="seconds per algorithm")
     args = parser.parse_args()

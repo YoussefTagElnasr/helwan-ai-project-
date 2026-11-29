@@ -5,13 +5,12 @@ import pytest
 
 from algorithms.backtracking import BacktrackingSolver
 from core.constraints import cage_tuples
-from core.puzzle_generator import generate_puzzle
 from core.puzzle_loader import PuzzleFormatError, load_puzzle, save_puzzle
 from core.validator import (count_violations, find_conflicts, grid_errors, is_valid_solution,
                             validate_puzzle, validate_structure)
 from models.cage import Cage
 from models.puzzle import Puzzle
-from tests.helpers import SOLUTION_3, hand_puzzle_3, samples, unsolvable_3
+from tests.helpers import SOLUTION_3, generated, hand_puzzle_3, samples, unsolvable_3
 
 
 # ----------------------------------------------------------------------------- grid rules
@@ -165,8 +164,7 @@ def test_every_sample_is_valid_with_verified_unique_solution(puzzle):
 
 @pytest.mark.parametrize("size", [3, 4, 5, 6])
 def test_generated_puzzles_are_valid_and_solvable(size):
-    import random
-    puzzle = generate_puzzle(size, random.Random(size))
+    puzzle = generated(size, size)
     assert validate_puzzle(puzzle).ok
     assert is_valid_solution(puzzle, puzzle.solution)
 

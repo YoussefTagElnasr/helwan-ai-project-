@@ -23,9 +23,8 @@ OP_CHOICES = {"+  (add)": "+", "-  (subtract)": "-", "×  (multiply)": "×", "÷
 
 
 class PuzzleEditor(ttk.Frame):
-    def __init__(self, master, samples: List[Puzzle], on_use: Callable[[Puzzle], None]) -> None:
+    def __init__(self, master, on_use: Callable[[Puzzle], None]) -> None:
         super().__init__(master, padding=10)
-        self.samples = samples
         self.on_use = on_use
         self.size = 4
         self.cages: List[Cage] = []
@@ -49,7 +48,7 @@ class PuzzleEditor(ttk.Frame):
         right = ttk.Frame(self)
         right.pack(side="left", fill="both", expand=True, padx=(14, 0))
 
-        setup = ttk.LabelFrame(right, text="1. Grid and samples", padding=8)
+        setup = ttk.LabelFrame(right, text="1. Grid", padding=8)
         setup.pack(fill="x")
         row = ttk.Frame(setup, style="Card.TFrame")
         row.pack(fill="x")
@@ -59,13 +58,6 @@ class PuzzleEditor(ttk.Frame):
         size_box.pack(side="left", padx=4)
         size_box.bind("<<ComboboxSelected>>", lambda _e: self._change_size())
         ttk.Button(row, text="New blank puzzle", command=self.reset).pack(side="left", padx=4)
-        row2 = ttk.Frame(setup, style="Card.TFrame")
-        row2.pack(fill="x", pady=(6, 0))
-        self.sample_var = tk.StringVar()
-        self.sample_box = ttk.Combobox(row2, textvariable=self.sample_var, values=[p.name for p in samples],
-                                       state="readonly", width=22)
-        self.sample_box.pack(side="left")
-        ttk.Button(row2, text="Load sample", command=self._load_sample).pack(side="left", padx=4)
 
         cage_box = ttk.LabelFrame(right, text="2. Define a cage from the selected cells", padding=8)
         cage_box.pack(fill="x", pady=(8, 0))
@@ -194,13 +186,6 @@ class PuzzleEditor(ttk.Frame):
             self.size_var.set(str(self.size))
             return
         self.reset()
-
-    def _load_sample(self) -> None:
-        for puzzle in self.samples:
-            if puzzle.name == self.sample_var.get():
-                self.set_puzzle(puzzle)
-                return
-        self._say("Choose a sample puzzle first.")
 
     def _add_cage(self) -> None:
         cells = sorted(self.selection)

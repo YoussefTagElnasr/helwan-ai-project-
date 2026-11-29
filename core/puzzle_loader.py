@@ -1,4 +1,4 @@
-"""Load / save puzzles as JSON and access the bundled sample puzzles.
+"""Load / save puzzles as JSON.
 
 JSON format::
 
@@ -11,13 +11,10 @@ Loading returns a Puzzle; call ``validate_puzzle`` to check it before solving.
 from __future__ import annotations
 
 import json
-import os
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from models.cage import Cage
 from models.puzzle import Puzzle
-
-SAMPLES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sample_puzzles.json")
 
 
 class PuzzleFormatError(ValueError):
@@ -51,12 +48,3 @@ def load_puzzle(path: str) -> Puzzle:
             return puzzle_from_dict(json.load(fh))
     except (OSError, json.JSONDecodeError) as exc:
         raise PuzzleFormatError(f"Cannot read '{path}': {exc}") from exc
-
-
-def load_samples(path: str = SAMPLES_PATH) -> List[Puzzle]:
-    """The bundled sample puzzles (3x3, 4x4, 5x5, 6x6), each with a verified solution."""
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            return [puzzle_from_dict(d) for d in json.load(fh)]
-    except (OSError, json.JSONDecodeError) as exc:
-        raise PuzzleFormatError(f"Cannot read sample puzzles: {exc}") from exc

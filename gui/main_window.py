@@ -11,7 +11,6 @@ from __future__ import annotations
 import dataclasses
 import gc
 import queue
-import random
 import threading
 import tkinter as tk
 import traceback
@@ -21,8 +20,6 @@ from typing import Any, Dict, Optional
 from algorithms import ALGORITHM_KEYS, ALGORITHM_NAMES, make_solver
 from algorithms.genetic_algorithm import GAParams
 from algorithms.memetic_algorithm import MAParams
-from core.puzzle_generator import generate_puzzle
-from core.puzzle_loader import load_samples
 from core.validator import find_conflicts, validate_puzzle
 from gui import theme
 from gui.performance_dashboard import PerformanceDashboard
@@ -30,7 +27,7 @@ from gui.puzzle_editor import PuzzleEditor
 from gui.visualization import GridView
 from models.puzzle import Puzzle
 from models.solution import SolverEvent, SolverResult
-from utils.helpers import parse_float, parse_int
+from utils.helpers import new_puzzle, parse_float, parse_int
 from utils.metrics import format_time, run_repeated
 
 DESCRIPTIONS = {
@@ -57,8 +54,7 @@ class MainWindow(tk.Tk):
         self.minsize(1180, 780)
         theme.apply_style(self)
 
-        self.samples = load_samples()
-        self.puzzle: Puzzle = self.samples[1]
+        self.puzzle: Puzzle = new_puzzle(4)
         self.cage_of: Dict = {}
         self.results: Dict[str, SolverResult] = {}
         self.events: "queue.Queue[tuple]" = queue.Queue()
@@ -74,7 +70,7 @@ class MainWindow(tk.Tk):
         self.notebook = notebook
         self.solve_tab = ttk.Frame(notebook, padding=10)
         notebook.add(self.solve_tab, text="  Solve  ")
-        self.editor = PuzzleEditor(notebook, self.samples, on_use=self._puzzle_from_editor)
+        self.editor = PuzzleEditor(notebook, on_use=self._puzzle_from_editor)
         notebook.add(self.editor, text="  Puzzle Editor  ")
         self.dashboard = PerformanceDashboard(notebook, self.run_all, self.run_repeated, self.stop)
         notebook.add(self.dashboard, text="  Performance  ")
@@ -114,13 +110,7 @@ class MainWindow(tk.Tk):
         box.pack(fill="x")
         row = ttk.Frame(box, style="Card.TFrame")
         row.pack(fill="x")
-        self.sample_var = tk.StringVar(value=self.puzzle.name)
-        self.sample_box = ttk.Combobox(row, textvariable=self.sample_var, values=[p.name for p in self.samples],
-                                       state="readonly", width=18)
-        self.sample_box.pack(side="left")
-        self.load_btn = ttk.Button(row, text="Load sample", command=self._load_sample)
-        self.load_btn.pack(side="left", padx=4)
-        ttk.Label(row, text="Size:", style="Card.TLabel").pack(side="left", padx=(12, 0))
+        ttk.Label(row, text="Size:", style="Card.TLabel").pack(side="left")
         self.size_var = tk.StringVar(value="4")
         self.size_box = ttk.Combobox(row, textvariable=self.size_var, values=["3", "4", "5", "6"], width=3, state="readonly")
         self.size_box.pack(side="left", padx=4)
@@ -218,18 +208,8 @@ class MainWindow(tk.Tk):
         self._status("Puzzle loaded. Choose an algorithm and press Start.", "info")
         return True
 
-    def _load_sample(self) -> None:
-        for puzzle in self.samples:
-            if puzzle.name == self.sample_var.get():
-                self.size_var.set(str(puzzle.size))
-                self.set_puzzle(puzzle, validate=False)     # bundled samples are verified by the test-suite
-                return
-
     def _generate(self) -> None:
-        size = int(self.size_var.get())
-        puzzle = generate_puzzle(size, random.Random())
-        puzzle.name = f"Generated {size}x{size}" + (" (multiple solutions)" if "multiple" in puzzle.name else "")
-        self.set_puzzle(puzzle)
+        self.set_puzzle(new_puzzle(int(self.size_var.get())))
 
     def _edit_current(self) -> None:
         self.editor.set_puzzle(self.puzzle)
@@ -281,7 +261,7 @@ class MainWindow(tk.Tk):
     def _set_running(self, running: bool, mode: Optional[str] = None) -> None:
         self.mode = mode if running else None
         idle = "disabled" if running else "normal"
-        for widget in (self.start_btn, self.all_btn, self.load_btn, self.gen_btn, self.edit_btn, self.reset_btn):
+        for widget in (self.start_btn, self.all_btn, self.gen_btn, self.edit_btn, self.reset_btn):
             widget.configure(state=idle)
         self.stop_btn.configure(state="normal" if running else "disabled")
         self.pause_btn.configure(state="normal" if running and mode == "single" else "disabled")

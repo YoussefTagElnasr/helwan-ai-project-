@@ -1,8 +1,15 @@
 """Shared fixtures for the test-suite."""
 from __future__ import annotations
 
-from core.puzzle_loader import load_samples
+import json
+import os
+
+from core.puzzle_loader import puzzle_from_dict
 from models.puzzle import Puzzle
+from utils.helpers import new_puzzle
+
+# Fixed puzzles (3x3..6x6, each with a verified unique solution) so test results never change.
+PUZZLES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "puzzles.json")
 
 # A tiny hand-checked 3x3 puzzle (solution below) used by many tests.
 SOLUTION_3 = [[1, 2, 3], [2, 3, 1], [3, 1, 2]]
@@ -25,4 +32,10 @@ def unsolvable_3() -> Puzzle:
 
 
 def samples():
-    return load_samples()
+    with open(PUZZLES_PATH, encoding="utf-8") as fh:
+        return [puzzle_from_dict(d) for d in json.load(fh)]
+
+
+def generated(size: int, seed: int) -> Puzzle:
+    """A puzzle from the original generator, seeded so it is the same on every run."""
+    return new_puzzle(size, seed)

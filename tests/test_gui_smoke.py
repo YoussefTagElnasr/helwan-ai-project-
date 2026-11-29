@@ -4,6 +4,8 @@ import time
 
 import pytest
 
+from tests.helpers import samples
+
 tk = pytest.importorskip("tkinter")
 
 
@@ -36,8 +38,7 @@ def _pump(app, cond, timeout=60.0):
 
 
 def test_each_algorithm_runs_from_the_gui(app):
-    app.sample_var.set("3x3 Starter")
-    app._load_sample()
+    app.set_puzzle(samples()[0], validate=False)            # fixed 3x3 test puzzle
     app.speed_var.set("Instant")
     for key in ("bt", "ga", "ma"):
         app.alg_var.set(key)
@@ -49,8 +50,7 @@ def test_each_algorithm_runs_from_the_gui(app):
 
 
 def test_stop_ends_the_run(app):
-    app.sample_var.set("6x6 Expert")
-    app._load_sample()
+    app.set_puzzle(samples()[3], validate=False)            # fixed 6x6 test puzzle
     app.alg_var.set("ga")
     app.param_vars["ga"]["max_generations"].set("1000000")
     app.speed_var.set("Instant")
@@ -85,5 +85,5 @@ def test_editor_rejects_invalid_cage_and_builds_valid_puzzle(app):
     ed.target_var.set("9")                           # impossible single value for a 3x3 grid
     ed._add_cage()
     assert not ed.cages
-    ed.set_puzzle(app.samples[0])
+    ed.set_puzzle(samples()[0])
     assert ed.validate()

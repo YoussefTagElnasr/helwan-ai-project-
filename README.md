@@ -44,11 +44,10 @@ pip install -r requirements.txt
 
 ```bash
 python main.py                      # graphical application
-python main.py --cli --sample 3     # headless: all three algorithms on the 6x6 sample
-python main.py --cli --algorithm ma --sample 2 --time-limit 20
+python main.py --cli --size 6       # headless: all three algorithms on a random 6x6 puzzle
+python main.py --cli --algorithm ma --size 5 --time-limit 20
 python -m pytest -q                 # automated tests (GUI tests are skipped without a display)
-python tools/benchmark.py 10 10     # repeated-run benchmark (10 runs, 10 s limit)
-python tools/generate_samples.py    # regenerate the verified sample puzzles
+python tools/benchmark.py 10 10     # repeated-run benchmark on the fixed test puzzles (10 runs, 10 s limit)
 ```
 
 Layout: **Solve** tab (grid, algorithm, parameters, Start/Pause/Stop/Reset, status, log),
@@ -56,7 +55,7 @@ Layout: **Solve** tab (grid, algorithm, parameters, Start/Pause/Stop/Reset, stat
 
 ## 6. Entering a puzzle
 
-1. Open the **Puzzle Editor** tab, choose a size (3–6) and press *New blank puzzle* (or load a sample).
+1. Open the **Puzzle Editor** tab, choose a size (3–6) and press *New blank puzzle*.
 2. Click or drag over cells to select them (grey cells are not in any cage yet).
 3. Choose an operation and type the target, then *Add cage* (or press Enter). One selected cell makes a single-cell
    cage (target = the digit).
@@ -163,13 +162,14 @@ perfect on the hardest sample, and neither evolutionary method matches Backtrack
 ```
 main.py                      entry point (GUI or --cli)
 models/    puzzle.py cage.py solution.py              data classes (Cage arithmetic lives in Cage)
-core/      constraints.py validator.py fitness.py puzzle_loader.py puzzle_generator.py
+puzzle_generator.py          random puzzle generator (the original one from main)
+core/      constraints.py validator.py fitness.py puzzle_loader.py
 algorithms/ base_solver.py backtracking.py genetic_algorithm.py memetic_algorithm.py
 gui/       main_window.py puzzle_editor.py visualization.py performance_dashboard.py theme.py
 utils/     metrics.py helpers.py
 tests/     test_validator.py test_backtracking.py test_genetic_algorithm.py test_memetic_algorithm.py test_gui_smoke.py
-data/sample_puzzles.json     3x3, 4x4, 5x5, 6x6 puzzles (each verified: stored solution is valid AND unique)
-tools/     generate_samples.py benchmark.py
+tests/puzzles.json           fixed 3x3, 4x4, 5x5, 6x6 test puzzles (each verified: stored solution is valid AND unique)
+tools/     benchmark.py
 ```
 Threading: solvers run in a worker thread and only push events onto a `queue.Queue`; the Tk main thread drains it every 30 ms,
 so the GUI never freezes and widgets are only touched from the main thread. Pause/Stop use thread events checked by the solvers.
@@ -187,6 +187,6 @@ mutation, fitness and reproducibility, MA local-search improvement and MA-vs-GA 
   candidate and its violations, never a false "solved".
 * `-` and `÷` cages must have exactly 2 cells (standard KenKen). Cages must be connected.
 * The GUI supports sizes 3–6 (the model and validator accept 3–9; large sizes may be slow for GA/MA).
-* Generated puzzles are made unique when possible; after many attempts a non-unique (still solvable) puzzle is returned and labelled.
+* Random puzzles come from the original generator: always solvable, but not guaranteed to have a unique solution.
 * Tuned defaults come from a limited sweep on the 6×6 sample, not an exhaustive study.
 * The Pause button works for single runs only (not "Run all"/repeated experiments, which can be stopped).
