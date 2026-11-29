@@ -1,14 +1,32 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
+
 import backtracking
+import genetic
+import memetic
 import puzzle_generator
 
+TIME_LIMIT = 30  # seconds, GA/MA only
+STEP_MS = 3  # delay between animation frames (lower = faster)
+
 SOLVERS = {
-    "Backtracking (BFS)": backtracking.backtracking,
-    "Genetic Algorithm": None,
-    "Memetic Algorithm": None,
+    "Backtracking (BFS)": lambda size, cages, params: backtracking.evaluate(size, cages),
+    "Genetic Algorithm": lambda size, cages, params: genetic.evaluate(size, cages, params=params, time_limit=TIME_LIMIT),
+    "Memetic Algorithm": lambda size, cages, params: memetic.evaluate(size, cages, params, time_limit=TIME_LIMIT),
 }
+# (attribute, label, type) of each hyperparameter field
+GA_FIELDS = [("population_size", "Population size", int), ("max_generations", "Max generations", int),
+             ("crossover_rate", "Crossover rate (0-1)", float), ("mutation_rate", "Mutation rate per row (0-1)", float),
+             ("elitism_count", "Elitism count", int), ("tournament_size", "Tournament size", int),
+             ("stagnation_limit", "Stagnation limit (0=off)", int), ("seed", "Random seed (blank = random)", int)]
+MA_FIELDS = GA_FIELDS + [("local_search_iterations", "Local-search iterations", int),
+                         ("local_search_rate", "Local-search rate (0-1)", float)]
+PARAMS = {"Genetic Algorithm": (genetic.GAParams, GA_FIELDS), "Memetic Algorithm": (memetic.MAParams, MA_FIELDS)}
+SHORT = {"Backtracking (BFS)": "Backtracking", "Genetic Algorithm": "GA", "Memetic Algorithm": "MA"}
+COLORS = {"Backtracking (BFS)": "#4C72B0", "Genetic Algorithm": "#DD8452", "Memetic Algorithm": "#55A868"}
 CELL = 60
 PAD = 10
 
@@ -31,27 +49,72 @@ class App:
         ttk.Label(top, text="Size:").pack(side="left")
         ttk.Spinbox(top, from_=3, to=9, width=3, textvariable=self.size_choice, state="readonly").pack(side="left", padx=5)
         ttk.Label(top, text="Algorithm:").pack(side="left")
-        ttk.Combobox(top, textvariable=self.algorithm, values=list(SOLVERS), state="readonly", width=20).pack(side="left", padx=5)
+        algorithms = ttk.Combobox(top, textvariable=self.algorithm, values=list(SOLVERS), state="readonly", width=20)
+        algorithms.pack(side="left", padx=5)
+        algorithms.bind("<<ComboboxSelected>>", lambda event: self.show_params())
         ttk.Checkbutton(top, text="Animate", variable=self.animate).pack(side="left")
 
         buttons = ttk.Frame(root, padding=(8, 0))
         buttons.pack(fill="x")
         ttk.Button(buttons, text="New Puzzle", command=self.new_puzzle).pack(side="left")
-        ttk.Button(buttons, text="Solve", command=self.solve).pack(side="left", padx=5)
-        ttk.Button(buttons, text="Clear", command=self.clear).pack(side="left")
+        ttk.Button(buttons, text="▶  Start", command=self.solve).pack(side="left", padx=5)
+        self.pause_button = ttk.Button(buttons, text="⏸  Pause", command=self.toggle_pause)
+        self.pause_button.pack(side="left")
+        ttk.Button(buttons, text="■  Stop", command=self.stop).pack(side="left", padx=5)
+        ttk.Button(buttons, text="↺  Reset", command=self.clear).pack(side="left")
+        ttk.Button(buttons, text="Graphs", command=self.show_graphs).pack(side="left", padx=(15, 0))
+
+        self.param_vars = {name: {field: tk.StringVar(value="" if getattr(cls(), field) is None else str(getattr(cls(), field)))
+                                  for field, _, _ in fields}
+                           for name, (cls, fields) in PARAMS.items()}
+        self.param_box = ttk.Frame(root, padding=(8, 8, 8, 0))
+        self.param_box.pack(fill="x")
 
         self.canvas = tk.Canvas(root, bg="white", highlightthickness=0)
         self.canvas.pack(padx=8, pady=8)
         self.metrics = ttk.Label(root, padding=8, font=("Consolas", 10))
         self.metrics.pack(fill="x")
 
-        self.running = None
+        self.job = None
+        self.paused = False
+        self.show_params()
         self.new_puzzle()
 
+    def show_params(self):
+        for widget in self.param_box.winfo_children():
+            widget.destroy()
+        name = self.algorithm.get()
+        if name not in PARAMS:
+            return  # backtracking has no hyperparameters
+        for i, (field, label, _) in enumerate(PARAMS[name][1]):
+            ttk.Label(self.param_box, text=label).grid(row=i // 2, column=i % 2 * 2, sticky="w", padx=(0, 6), pady=2)
+            ttk.Entry(self.param_box, textvariable=self.param_vars[name][field], width=9).grid(
+                row=i // 2, column=i % 2 * 2 + 1, sticky="w", padx=(0, 18), pady=2)
+
+    def read_params(self, name):
+        """Parse the hyperparameter fields; raises ValueError with a readable message."""
+        if name not in PARAMS:
+            return None
+        cls, fields = PARAMS[name]
+        values = {}
+        for field, label, kind in fields:
+            text = self.param_vars[name][field].get().strip()
+            if field == "seed" and not text:
+                values[field] = None
+                continue
+            try:
+                values[field] = kind(text)
+            except ValueError:
+                raise ValueError(f"{label} must be a {'whole number' if kind is int else 'number'} (got '{text}').") from None
+        params = cls(**values)
+        params.validate()
+        return params
+
     def new_puzzle(self):
-        self.running = None
+        self.stop()
         self.size = self.size_choice.get()
         self.cages, _ = puzzle_generator.generate(self.size)
+        self.results = {}
         self.draw()
         self.metrics.config(text="New puzzle generated. Choose an algorithm and press Solve.")
 
@@ -100,31 +163,99 @@ class App:
         self.canvas.itemconfig(self.texts[row][column], text=value, fill="#1a7f37")
 
     def clear(self):
-        self.running = None
+        self.stop()
         for row in range(self.size):
             for column in range(self.size):
                 self.set_cell(row, column, "")
 
+    def stop(self):
+        """Halt the animation on the current frame."""
+        if self.job:
+            self.root.after_cancel(self.job)
+        self.job = None
+        self.paused = False
+        self.pause_button.config(text="⏸  Pause")
+
+    def toggle_pause(self):
+        if self.job:
+            self.root.after_cancel(self.job)
+            self.job = None
+            self.paused = True
+            self.pause_button.config(text="▶  Resume")
+        elif self.paused:
+            self.paused = False
+            self.pause_button.config(text="⏸  Pause")
+            self.step()
+
+    # Input: none | Output: none — opens a window charting the last run of each algorithm on this puzzle
+    def show_graphs(self):
+        if not self.results:
+            messagebox.showinfo("Graphs", "Run at least one algorithm on this puzzle first.")
+            return
+        names = [name for name in SOLVERS if name in self.results]
+        labels = [SHORT[name] for name in names]
+        colors = [COLORS[name] for name in names]
+        results = [self.results[name] for name in names]
+
+        figure = Figure(figsize=(13, 4), dpi=100, layout="constrained")
+        time_ax, effort_ax, fitness_ax = figure.subplots(1, 3)
+
+        bars = time_ax.bar(labels, [r["time"] * 1000 for r in results], color=colors)
+        time_ax.bar_label(bars, labels=[f"{r['time'] * 1000:.1f} ms\n{'solved' if r['correct'] else 'failed'}"
+                                        for r in results])
+        time_ax.set_yscale("log")
+        time_ax.margins(y=0.25)
+        time_ax.set_title("Execution time")
+        time_ax.set_ylabel("milliseconds")
+
+        bars = effort_ax.bar(labels, [max(r.get("nodes", r.get("evaluations", 0)), 1) for r in results], color=colors)
+        effort_ax.bar_label(bars, labels=[f"{r.get('nodes', r.get('evaluations', 0)):,}" for r in results])
+        effort_ax.set_yscale("log")
+        effort_ax.set_title("Search effort")
+        effort_ax.set_ylabel("nodes (BT) / fitness evaluations (GA, MA)")
+
+        for name, result in zip(names, results):
+            if "solver" in result:
+                fitness_ax.plot(result["solver"].history, label=SHORT[name], color=COLORS[name])
+        if fitness_ax.lines:
+            fitness_ax.legend()
+        else:
+            fitness_ax.text(0.5, 0.5, "Run GA or MA to see this", ha="center", va="center", transform=fitness_ax.transAxes)
+        fitness_ax.set_title("Best fitness per generation")
+        fitness_ax.set_xlabel("generation")
+        fitness_ax.set_ylabel("penalty (0 = solved)")
+
+        window = tk.Toplevel(self.root)
+        window.title(f"Performance graphs - {self.size}x{self.size}")
+        canvas = FigureCanvasTkAgg(figure, master=window)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill="both", expand=True)
+
     def solve(self):
         name = self.algorithm.get()
-        solver = SOLVERS[name]
-        if solver is None:
-            messagebox.showinfo("Not implemented", f"{name} is not implemented yet.")
+        try:
+            params = self.read_params(name)
+        except ValueError as error:
+            messagebox.showerror("Invalid parameter", str(error))
             return
-
         self.clear()
-        result = backtracking.evaluate(self.size, self.cages)
+        result = SOLVERS[name](self.size, self.cages, params)
+        self.results[name] = result
+        if "nodes" in result:
+            details = f"nodes: {result['nodes']} | backtracks: {result['backtracks']}"
+        else:
+            details = (f"generations: {result['generations']} | evaluations: {result['evaluations']} | "
+                       f"best fitness: {result['fitness']:.3f}")
         self.metrics.config(
             text=f"{name} | {self.size}x{self.size} | time: {result['time'] * 1000:.1f} ms | "
-                 f"nodes: {result['nodes']} | backtracks: {result['backtracks']} | "
-                 f"correct: {'YES' if result['correct'] else 'NO'}"
+                 f"{details} | correct: {'YES' if result['correct'] else 'NO'}"
         )
 
         if self.animate.get():
-            self.running = result["path"]
-            self.step(self.running, 0)
-        elif result["solution"]:
-            self.show_grid(result["solution"])
+            self.path, self.index = result["path"], 0
+            self.step()
+        else:
+            self.show_grid(result["solution"] or result["path"][-1])
 
     def show_grid(self, grid):
         for row in range(self.size):
@@ -132,11 +263,13 @@ class App:
                 value = grid[row][column]
                 self.set_cell(row, column, value if value else "")
 
-    def step(self, path, index):
-        if path is not self.running or index >= len(path):
+    def step(self):
+        if self.index >= len(self.path):
+            self.job = None
             return
-        self.show_grid(path[index])
-        self.root.after(30, self.step, path, index + 1)
+        self.show_grid(self.path[self.index])
+        self.index += 1
+        self.job = self.root.after(STEP_MS, self.step)
 
 
 if __name__ == "__main__":
