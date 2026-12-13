@@ -17,15 +17,26 @@ def cage_result(operation, values):
     return max(values) / min(values) if result is None else result
 
 
+# Input: size, cages | Output: grid of cage indexes — which cage each cell belongs to
+def build_cage_lookup(size, cages):
+    cage_at = [[-1] * size for _ in range(size)]
+    for index, (_, _, cells) in enumerate(cages):
+        for row, column in cells:
+            cage_at[row][column] = index
+    return cage_at
+
+
+# Input: grid, row, column a, column b | Output: none — swaps the two cells of that row (in place)
+def swap_cells(grid, r, a, b):
+    grid[r][a], grid[r][b] = grid[r][b], grid[r][a]
+
+
 class FitnessEvaluator:
-    # Input: size, cages | Output: none — builds the cell-to-cage lookup
+    # Input: size, cages | Output: none — stores the puzzle and its cell-to-cage lookup
     def __init__(self, size, cages):
         self.n = size
         self.cages = cages
-        self.cage_at = [[-1] * size for _ in range(size)]
-        for index, (_, _, cells) in enumerate(cages):
-            for row, column in cells:
-                self.cage_at[row][column] = index
+        self.cage_at = build_cage_lookup(size, cages)
         self.evaluations = 0
 
     # Input: grid, column | Output: penalty — repeated digits in that column
@@ -51,35 +62,38 @@ class FitnessEvaluator:
         return (sum(self.column_cost(grid, c) for c in range(self.n))
                 + sum(self.cage_cost(grid, i) for i in range(len(self.cages))))
 
+    # Input: grid | Output: set of (row, column) — cells whose value repeats in their column
+    def column_conflicts(self, grid):
+        cells = set()
+        for c in range(self.n):
+            column = [grid[r][c] for r in range(self.n)]
+            cells.update((r, c) for r in range(self.n) if column.count(column[r]) > 1)
+        return cells
+
+    # Input: grid | Output: list of (row, column) — cells of cages that miss their target
+    def cage_conflicts(self, grid):
+        return [cell for index, (_, _, cage_cells) in enumerate(self.cages)
+                if self.cage_terms(grid, index)[0] for cell in cage_cells]
+
     # Input: grid | Output: set of (row, column) — cells in a column repeat or a wrong cage
     def conflicted_cells(self, grid):
-        n = self.n
-        cells = set()
-        for c in range(n):
-            column = [grid[r][c] for r in range(n)]
-            for r in range(n):
-                if column.count(column[r]) > 1:
-                    cells.add((r, c))
-        for index, (_, _, cage_cells) in enumerate(self.cages):
-            if self.cage_terms(grid, index)[0]:
-                cells.update(cage_cells)
+        cells = self.column_conflicts(grid)
+        cells.update(self.cage_conflicts(grid))
         return cells
+
+    # Input: grid, column a, column b, cage indexes | Output: penalty — of the two columns and those cages
+    def local_cost(self, grid, a, b, cages):
+        return (self.column_cost(grid, a) + self.column_cost(grid, b)
+                + sum(self.cage_cost(grid, i) for i in cages))
 
     # Input: grid, row, column a, column b | Output: fitness change — if the two cells were swapped
     def swap_delta(self, grid, r, a, b):
         self.evaluations += 1
         cages = {self.cage_at[r][a], self.cage_at[r][b]}
-
-        # Input: none | Output: penalty — of the two columns and their cages
-        def local():
-            return (self.column_cost(grid, a) + self.column_cost(grid, b)
-                    + sum(self.cage_cost(grid, i) for i in cages))
-
-        old = local()
-        row = grid[r]
-        row[a], row[b] = row[b], row[a]
-        new = local()
-        row[a], row[b] = row[b], row[a]
+        old = self.local_cost(grid, a, b, cages)
+        swap_cells(grid, r, a, b)
+        new = self.local_cost(grid, a, b, cages)
+        swap_cells(grid, r, a, b)
         return new - old
 
 
@@ -129,6 +143,11 @@ def copy_grid(grid):
     return [list(row) for row in grid]
 
 
+# Input: individual | Output: its fitness — sort key
+def by_fitness(individual):
+    return individual.fitness
+
+
 # Input: size, rng | Output: grid — every row a random ordering of 1..size
 def random_chromosome(size, rng):
     return [rng.sample(range(1, size + 1), size) for _ in range(size)]
@@ -136,7 +155,7 @@ def random_chromosome(size, rng):
 
 # Input: population, k, rng | Output: individual — best of k random picks
 def tournament_select(population, k, rng):
-    return min(rng.sample(population, k), key=lambda ind: ind.fitness)
+    return min(rng.sample(population, k), key=by_fitness)
 
 
 # Input: parent grids a, b, rng | Output: two child grids — each row taken whole from one parent
@@ -195,18 +214,25 @@ class GeneticAlgorithm:
             population.append(Individual(genes, self.evaluator.evaluate(genes)))
         return population
 
+    # Input: none | Output: individual — one parent picked by tournament
+    def _select_parent(self):
+        return tournament_select(self.population, self.params.tournament_size, self.rng)
+
+    # Input: mother, father | Output: two child grids — crossed over or plain copies
+    def _breed(self, mother, father):
+        if self.rng.random() < self.params.crossover_rate:
+            return uniform_row_crossover(mother.genes, father.genes, self.rng)
+        return copy_grid(mother.genes), copy_grid(father.genes)
+
     # Input: none | Output: list of children — via selection, crossover and mutation
     def _offspring(self):
         p = self.params
         children = []
         needed = p.population_size - p.elitism_count
         while len(children) < needed:
-            mother = tournament_select(self.population, p.tournament_size, self.rng)
-            father = tournament_select(self.population, p.tournament_size, self.rng)
-            if self.rng.random() < p.crossover_rate:
-                pair = uniform_row_crossover(mother.genes, father.genes, self.rng)
-            else:
-                pair = copy_grid(mother.genes), copy_grid(father.genes)
+            mother = self._select_parent()
+            father = self._select_parent()
+            pair = self._breed(mother, father)
             for genes in pair[:needed - len(children)]:
                 swap_mutation(genes, p.mutation_rate, self.rng)
                 children.append(self._new_individual(genes))
@@ -218,31 +244,51 @@ class GeneticAlgorithm:
         count = min(int(p.immigrant_fraction * p.population_size), p.population_size - max(p.elitism_count, 1))
         for i in range(count):
             self.population[-1 - i] = self._new_individual(random_chromosome(self.n, self.rng))
-        self.population.sort(key=lambda ind: ind.fitness)
+        self.population.sort(key=by_fitness)
+
+    # Input: generation | Output: none — stores the best individual's fitness and grid
+    def _record(self, generation):
+        best = self.population[0]
+        self.generations = generation
+        self.history.append(best.fitness)
+        self.path.append(copy_grid(best.genes))
+
+    # Input: start | Output: True if the time limit has passed
+    def _out_of_time(self, start):
+        return self.time_limit is not None and time.perf_counter() - start > self.time_limit
+
+    # Input: generation, start | Output: True if solved, at max generations or out of time
+    def _should_stop(self, generation, start):
+        solved = self.population[0].fitness == 0.0
+        return solved or generation == self.params.max_generations or self._out_of_time(start)
+
+    # Input: generation | Output: none — injects immigrants if the best hasn't improved for a while
+    def _handle_stagnation(self, generation):
+        best = self.population[0].fitness
+        limit = self.params.stagnation_limit
+        if best < self.best_seen - 1e-12:
+            self.best_seen, self.last_improved = best, generation
+        elif limit and generation - self.last_improved >= limit:
+            self._inject_immigrants()
+            self.last_improved = generation
+
+    # Input: none | Output: list of individuals — copies of the best few
+    def _elites(self):
+        return [Individual(copy_grid(ind.genes), ind.fitness)
+                for ind in self.population[:self.params.elitism_count]]
 
     # Input: none | Output: best grid found — evolves until solved, max generations or time limit
     def run(self):
-        p = self.params
         start = time.perf_counter()
         self.population = self._initial_population()
-        best_seen, last_improved = float("inf"), 0
-        for generation in range(p.max_generations + 1):
-            self.population.sort(key=lambda ind: ind.fitness)
-            best = self.population[0]
-            self.generations = generation
-            self.history.append(best.fitness)
-            self.path.append(copy_grid(best.genes))
-            if best.fitness == 0.0 or generation == p.max_generations:
+        self.best_seen, self.last_improved = float("inf"), 0
+        for generation in range(self.params.max_generations + 1):
+            self.population.sort(key=by_fitness)
+            self._record(generation)
+            if self._should_stop(generation, start):
                 break
-            if self.time_limit is not None and time.perf_counter() - start > self.time_limit:
-                break
-            if best.fitness < best_seen - 1e-12:
-                best_seen, last_improved = best.fitness, generation
-            elif p.stagnation_limit and generation - last_improved >= p.stagnation_limit:
-                self._inject_immigrants()
-                last_improved = generation
-            elites = [Individual(copy_grid(ind.genes), ind.fitness) for ind in self.population[:p.elitism_count]]
-            self.population = elites + self._offspring()
+            self._handle_stagnation(generation)
+            self.population = self._elites() + self._offspring()
         return copy_grid(self.population[0].genes)
 
 

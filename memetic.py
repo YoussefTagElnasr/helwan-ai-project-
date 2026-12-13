@@ -1,7 +1,7 @@
 import random
 from dataclasses import dataclass
 
-from genetic import GAParams, GeneticAlgorithm, evaluate as run_solver
+from genetic import GAParams, GeneticAlgorithm, evaluate as run_solver, swap_cells
 from puzzle_generator import generate
 
 
@@ -29,29 +29,36 @@ class LocalSearch:
         self.moves_applied = 0
         self.calls = 0
 
+    # Input: genes | Output: set of (row, column a, column b) — swaps that touch a conflicted cell
+    def candidate_swaps(self, genes):
+        n = len(genes)
+        return {(r, min(c, other), max(c, other))
+                for r, c in self.evaluator.conflicted_cells(genes)
+                for other in range(n) if other != c}
+
+    # Input: genes | Output: (delta, list of swaps) — the swaps that lower fitness the most, tied
+    def best_swaps(self, genes):
+        best_delta, best_moves = -1e-12, []
+        for r, a, b in self.candidate_swaps(genes):
+            delta = self.evaluator.swap_delta(genes, r, a, b)
+            self.neighbours_evaluated += 1
+            if delta < best_delta - 1e-12:
+                best_delta, best_moves = delta, [(r, a, b)]
+            elif best_moves and abs(delta - best_delta) <= 1e-12:
+                best_moves.append((r, a, b))
+        return best_delta, best_moves
+
     # Input: genes, fitness, iterations | Output: new fitness — applies the best improving row swaps (in place)
     def improve(self, genes, fitness, iterations):
-        n = len(genes)
         self.calls += 1
         for _ in range(iterations):
             if fitness <= 0.0:
                 break
-            neighbours = {(r, min(c, other), max(c, other))
-                          for r, c in self.evaluator.conflicted_cells(genes)
-                          for other in range(n) if other != c}
-            best_delta, best_moves = -1e-12, []
-            for r, a, b in neighbours:
-                delta = self.evaluator.swap_delta(genes, r, a, b)
-                self.neighbours_evaluated += 1
-                if delta < best_delta - 1e-12:
-                    best_delta, best_moves = delta, [(r, a, b)]
-                elif best_moves and abs(delta - best_delta) <= 1e-12:
-                    best_moves.append((r, a, b))
-            if not best_moves:
+            delta, moves = self.best_swaps(genes)
+            if not moves:
                 break
-            r, a, b = self.rng.choice(best_moves)
-            genes[r][a], genes[r][b] = genes[r][b], genes[r][a]
-            fitness += best_delta
+            swap_cells(genes, *self.rng.choice(moves))
+            fitness += delta
             self.moves_applied += 1
         return max(fitness, 0.0)
 
