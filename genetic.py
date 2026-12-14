@@ -108,9 +108,17 @@ class GAParams:
     seed: Optional[int] = None
     stagnation_limit: int = 20
     immigrant_fraction: float = 0.5
+    selection: str = "tournament"
+    crossover: str = "uniform"
+    mutation: str = "swap"
+    survivor: str = "generational"
 
     # Input: none | Output: none — raises ValueError on a bad setting
     def validate(self):
+        for name, options in (("selection", SELECTIONS), ("crossover", CROSSOVERS),
+                              ("mutation", MUTATIONS), ("survivor", SURVIVORS)):
+            if getattr(self, name) not in options:
+                raise ValueError(f"{name.capitalize()} must be one of: {', '.join(options)}.")
         if self.population_size < 4:
             raise ValueError("Population size must be at least 4.")
         if self.max_generations < 1:
@@ -158,6 +166,48 @@ def tournament_select(population, k, rng):
     return min(rng.sample(population, k), key=by_fitness)
 
 
+# Input: population, k (unused), rng | Output: individual — picked with chance ∝ 1 / (1 + fitness)
+def roulette_select(population, k, rng):
+    return rng.choices(population, weights=[1.0 / (1.0 + ind.fitness) for ind in population])[0]
+
+
+# Input: population (sorted best first), k (unused), rng | Output: individual — picked with chance ∝ its rank
+def rank_select(population, k, rng):
+    return rng.choices(population, weights=range(len(population), 0, -1))[0]
+
+
+# Input: parent grids a, b, rng | Output: two child grids — rows above a random cut from one parent, rest from the other
+def one_point_row_crossover(a, b, rng):
+    cut = rng.randrange(1, len(a))
+    return copy_grid(a[:cut] + b[cut:]), copy_grid(b[:cut] + a[cut:])
+
+
+# Input: parent grids a, b, rng | Output: two child grids — a random band of rows exchanged between parents
+def two_point_row_crossover(a, b, rng):
+    i, j = sorted(rng.sample(range(len(a) + 1), 2))
+    return copy_grid(a[:i] + b[i:j] + a[j:]), copy_grid(b[:i] + a[i:j] + b[j:])
+
+
+# Input: genes, rate, rng | Output: none — shuffles a random segment of some rows (in place)
+def scramble_mutation(genes, rate, rng):
+    n = len(genes)
+    for row in genes:
+        if rng.random() < rate:
+            i, j = sorted(rng.sample(range(n + 1), 2))
+            segment = row[i:j]
+            rng.shuffle(segment)
+            row[i:j] = segment
+
+
+# Input: genes, rate, rng | Output: none — reverses a random segment of some rows (in place)
+def inversion_mutation(genes, rate, rng):
+    n = len(genes)
+    for row in genes:
+        if rng.random() < rate:
+            i, j = sorted(rng.sample(range(n + 1), 2))
+            row[i:j] = row[i:j][::-1]
+
+
 # Input: parent grids a, b, rng | Output: two child grids — each row taken whole from one parent
 def uniform_row_crossover(a, b, rng):
     child1, child2 = [], []
@@ -176,6 +226,13 @@ def swap_mutation(genes, rate, rng):
         if rng.random() < rate:
             i, j = rng.sample(range(n), 2)
             row[i], row[j] = row[j], row[i]
+
+
+SELECTIONS = {"tournament": tournament_select, "roulette": roulette_select, "rank": rank_select}
+CROSSOVERS = {"uniform": uniform_row_crossover, "one_point": one_point_row_crossover,
+              "two_point": two_point_row_crossover}
+MUTATIONS = {"swap": swap_mutation, "scramble": scramble_mutation, "inversion": inversion_mutation}
+SURVIVORS = ("generational", "mu_plus_lambda")
 
 
 class GeneticAlgorithm:
@@ -214,29 +271,37 @@ class GeneticAlgorithm:
             population.append(Individual(genes, self.evaluator.evaluate(genes)))
         return population
 
-    # Input: none | Output: individual — one parent picked by tournament
+    # Input: none | Output: individual — one parent picked by the chosen selection scheme
     def _select_parent(self):
-        return tournament_select(self.population, self.params.tournament_size, self.rng)
+        return SELECTIONS[self.params.selection](self.population, self.params.tournament_size, self.rng)
 
     # Input: mother, father | Output: two child grids — crossed over or plain copies
     def _breed(self, mother, father):
         if self.rng.random() < self.params.crossover_rate:
-            return uniform_row_crossover(mother.genes, father.genes, self.rng)
+            return CROSSOVERS[self.params.crossover](mother.genes, father.genes, self.rng)
         return copy_grid(mother.genes), copy_grid(father.genes)
 
-    # Input: none | Output: list of children — via selection, crossover and mutation
-    def _offspring(self):
+    # Input: needed | Output: list of children — via selection, crossover and mutation
+    def _offspring(self, needed):
         p = self.params
         children = []
-        needed = p.population_size - p.elitism_count
         while len(children) < needed:
             mother = self._select_parent()
             father = self._select_parent()
             pair = self._breed(mother, father)
             for genes in pair[:needed - len(children)]:
-                swap_mutation(genes, p.mutation_rate, self.rng)
+                MUTATIONS[p.mutation](genes, p.mutation_rate, self.rng)
                 children.append(self._new_individual(genes))
         return children
+
+    # Input: none | Output: list of individuals — the next generation, by the chosen survivor scheme
+    def _next_population(self):
+        p = self.params
+        if p.survivor == "mu_plus_lambda":  # parents and children compete, the best population_size survive
+            merged = self.population + self._offspring(p.population_size)
+            merged.sort(key=by_fitness)
+            return merged[:p.population_size]
+        return self._elites() + self._offspring(p.population_size - p.elitism_count)
 
     # Input: none | Output: none — replaces the worst individuals with random ones
     def _inject_immigrants(self):
@@ -288,7 +353,7 @@ class GeneticAlgorithm:
             if self._should_stop(generation, start):
                 break
             self._handle_stagnation(generation)
-            self.population = self._elites() + self._offspring()
+            self.population = self._next_population()
         return copy_grid(self.population[0].genes)
 
 
