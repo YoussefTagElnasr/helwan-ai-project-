@@ -96,16 +96,13 @@ def plot_effort(axis, labels, colors, results):
     axis.set_ylabel("nodes (BT) / fitness evaluations (GA, MA)")
 
 
-# Input: axis, names, results | Output: none — line chart of best fitness per generation (GA/MA)
-def plot_fitness(axis, names, results):
-    for name, result in zip(names, results):
-        if "solver" in result:
-            axis.plot(result["solver"].history, label=SHORT[name], color=COLORS[name])
-    if axis.lines:
-        axis.legend()
+# Input: axis, name, result | Output: none — line chart of one algorithm's best fitness per generation
+def plot_fitness(axis, name, result):
+    if result:
+        axis.plot(result["solver"].history, color=COLORS[name])
     else:
-        axis.text(0.5, 0.5, "Run GA or MA to see this", ha="center", va="center", transform=axis.transAxes)
-    axis.set_title("Best fitness per generation")
+        axis.text(0.5, 0.5, f"Run the {SHORT[name]} to see this", ha="center", va="center", transform=axis.transAxes)
+    axis.set_title(f"{SHORT[name]} - best fitness per generation")
     axis.set_xlabel("generation")
     axis.set_ylabel("penalty (0 = solved)")
 
@@ -292,11 +289,12 @@ class App:
         colors = [COLORS[name] for name in names]
         results = [self.results[name] for name in names]
 
-        figure = Figure(figsize=(13, 4), dpi=100, layout="constrained")
-        time_ax, effort_ax, fitness_ax = figure.subplots(1, 3)
+        figure = Figure(figsize=(12, 8), dpi=100, layout="constrained")
+        (time_ax, effort_ax), (ga_ax, ma_ax) = figure.subplots(2, 2)
         plot_time(time_ax, labels, colors, results)
         plot_effort(effort_ax, labels, colors, results)
-        plot_fitness(fitness_ax, names, results)
+        plot_fitness(ga_ax, "Genetic Algorithm", self.results.get("Genetic Algorithm"))
+        plot_fitness(ma_ax, "Memetic Algorithm", self.results.get("Memetic Algorithm"))
         self.open_figure(figure)
 
     # Input: figure | Output: none — shows a matplotlib figure in a new window
